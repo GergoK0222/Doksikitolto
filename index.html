@@ -2659,5 +2659,17 @@ async function listFiles(folderId, token){
 })();
 </script>
 
+
+<script>
+// patch: ensure loadDataFromBlob is globally accessible
+(function(){
+  try{
+    if (typeof loadDataFromBlob === 'function') {
+      window.loadDataFromBlob = loadDataFromBlob;
+    }
+  }catch(e){}
+})();
+</script>
+
 </body>
 </html>
