@@ -2558,5 +2558,106 @@ async function listFiles(folderId, token){
   appendLog('Diagnosztika aktív ('+new Date().toISOString()+')', 'ok');
 })();
 </script>
+
+<script>
+(function(){
+  try{
+    if(typeof renderDataPreview === 'function') window.renderDataPreview = renderDataPreview;
+    if(typeof buildMapper === 'function') window.buildMapper = buildMapper;
+    if(typeof loadTemplateFromArrayBuffer === 'function') window.loadTemplateFromArrayBuffer = loadTemplateFromArrayBuffer;
+    if(typeof loadDataFromBlob === 'function') window.loadDataFromBlob = loadDataFromBlob;
+  }catch(_){ }
+
+  async function getDriveAccessToken(){
+    try{
+      const existing =
+        (typeof ensureDriveUploadToken === 'function' ? await ensureDriveUploadToken(false) : null) ||
+        window.driveUploadToken ||
+        window.driveAccessToken ||
+        (window.gapi && gapi.client && gapi.client.getToken && (gapi.client.getToken() || {}).access_token) ||
+        null;
+      if(existing && typeof window.__setDriveTokens === 'function'){
+        try{ window.__setDriveTokens(existing); }catch(_){ }
+      }
+      return existing;
+    }catch(_){
+      return null;
+    }
+  }
+
+  async function robustDownloadDriveDataFile(file){
+    if(!file || !file.id) throw new Error('Hiányzó Drive fájlazonosító.');
+    const fileId = file.id;
+    const name = file.name || 'drive_data.xlsx';
+    const mimeType = file.mimeType || '';
+    const accessToken = await getDriveAccessToken();
+    if(!accessToken) throw new Error('Nincs Drive token. Kattints felül a „Drive bejelentkezés” gombra, majd próbáld újra.');
+
+    let url = '';
+    if(mimeType === 'application/vnd.google-apps.spreadsheet'){
+      url = 'https://www.googleapis.com/drive/v3/files/' + encodeURIComponent(fileId) + '/export?supportsAllDrives=true&mimeType=' +
+            encodeURIComponent('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    }else{
+      url = 'https://www.googleapis.com/drive/v3/files/' + encodeURIComponent(fileId) + '?alt=media&supportsAllDrives=true';
+    }
+
+    const res = await fetch(url, {
+      method: 'GET',
+      headers: { 'Authorization': 'Bearer ' + accessToken }
+    });
+    if(!res.ok) throw new Error('Drive letöltési hiba: ' + res.status + ' ' + res.statusText);
+
+    const blob = await res.blob();
+    if(typeof loadDataFromBlob === 'function'){
+      await loadDataFromBlob(blob, name);
+    }else if(typeof window.loadDataFromBlob === 'function'){
+      await window.loadDataFromBlob(blob, name);
+    }else{
+      throw new Error('A loadDataFromBlob függvény nem érhető el.');
+    }
+  }
+
+  async function robustDownloadDriveTemplateFile(file){
+    if(!file || !file.id) throw new Error('Hiányzó Drive fájlazonosító.');
+    const fileId = file.id;
+    const name = file.name || 'drive_template.docx';
+    const mimeType = file.mimeType || '';
+    const accessToken = await getDriveAccessToken();
+    if(!accessToken) throw new Error('Nincs Drive token. Kattints felül a „Drive bejelentkezés” gombra, majd próbáld újra.');
+
+    let url = '';
+    if(mimeType === 'application/vnd.google-apps.document'){
+      url = 'https://www.googleapis.com/drive/v3/files/' + encodeURIComponent(fileId) + '/export?supportsAllDrives=true&mimeType=' +
+            encodeURIComponent('application/vnd.openxmlformats-officedocument.wordprocessingml.document');
+    }else{
+      url = 'https://www.googleapis.com/drive/v3/files/' + encodeURIComponent(fileId) + '?alt=media&supportsAllDrives=true';
+    }
+
+    const res = await fetch(url, {
+      method: 'GET',
+      headers: { 'Authorization': 'Bearer ' + accessToken }
+    });
+    if(!res.ok) throw new Error('Drive letöltési hiba: ' + res.status + ' ' + res.statusText);
+
+    const blob = await res.blob();
+    if(typeof loadTemplateFromBlob === 'function'){
+      await loadTemplateFromBlob(blob, name);
+    }else{
+      const arr = await blob.arrayBuffer();
+      if(typeof loadTemplateFromArrayBuffer === 'function'){
+        await loadTemplateFromArrayBuffer(arr, name);
+      }else if(typeof window.loadTemplateFromArrayBuffer === 'function'){
+        await window.loadTemplateFromArrayBuffer(arr, name);
+      }else{
+        throw new Error('A sablonbetöltő függvény nem érhető el.');
+      }
+    }
+  }
+
+  window.downloadDriveDataFile = robustDownloadDriveDataFile;
+  window.downloadDriveTemplateFile = robustDownloadDriveTemplateFile;
+})();
+</script>
+
 </body>
 </html>
