@@ -2717,5 +2717,56 @@ async function listFiles(folderId, token){
 })();
 </script>
 
+
+<script>
+// patch v4: use the custom nice Drive browser for image replacement too
+(function(){
+  window.openImagePickerForCell = async function(rowIndex, colName){
+    try{
+      if(typeof ensureGapiLoadedForData === 'function') await ensureGapiLoadedForData();
+      if(typeof ensureDrivePicker === 'function') await ensureDrivePicker();
+
+      let token = null;
+      if(typeof ensureDriveUploadToken === 'function'){
+        token = await ensureDriveUploadToken(false);
+      }
+
+      if(!token && !(window.driveAccessToken || window.driveUploadToken)){
+        if(typeof log === 'function') log("Drive képválasztó: előbb jelentkezz be a Drive-hoz (felső gomb).","warn");
+        return;
+      }
+
+      if(typeof window.openDriveBrowser !== 'function'){
+        throw new Error('A szép Drive böngésző nem érhető el.');
+      }
+
+      await window.openDriveBrowser({
+        title: 'Kép kiválasztása (Drive)',
+        mode: 'file',
+        mimeAllow: 'image/png,image/jpeg,image/gif,image/bmp,image/tiff,image/svg+xml,application/vnd.google-apps.drawing',
+        onPicked: async (f)=>{
+          const ref = 'drive:' + f.id;
+          if(Array.isArray(window.dataRows) && window.dataRows[rowIndex]){
+            window.dataRows[rowIndex][colName] = ref;
+            try{
+              dataRows = window.dataRows;
+            }catch(_){}
+            if(typeof renderDataPreview === 'function') renderDataPreview(window.dataRows);
+            if(typeof log === 'function') log(`Drive kép kiválasztva: ${f.name || f.id} → ${colName} (sor ${rowIndex+1})`, 'ok');
+          }else{
+            if(typeof log === 'function') log('Nem találom a táblázat sorait (dataRows).', 'warn');
+          }
+        },
+        onCancel: ()=>{}
+      });
+    }catch(err){
+      console.error(err);
+      if(typeof log === 'function') log('Drive képválasztó hiba: ' + (err && err.message ? err.message : err), 'err');
+      else throw err;
+    }
+  };
+})();
+</script>
+
 </body>
 </html>
