@@ -2671,5 +2671,51 @@ async function listFiles(folderId, token){
 })();
 </script>
 
+
+<script>
+// patch v3: provide a standalone global loadDataFromBlob implementation
+(function(){
+  window.loadDataFromBlob = async function(blob, filename){
+    if(!blob) return;
+    try{
+      var errorEl = document.getElementById('error');
+      if(errorEl) errorEl.textContent = '';
+
+      var name = String(filename || '').toLowerCase();
+      var rows = [];
+
+      if(name.endsWith('.xlsx') || name.endsWith('.xls')){
+        var arr = await blob.arrayBuffer();
+        var XLSXlib = window.XLSX || (typeof XLSX !== 'undefined' ? XLSX : null);
+        if(!XLSXlib) throw new Error('XLSX könyvtár nem érhető el (Drive XLSX beolvasás).');
+        var wb = XLSXlib.read(arr, {type:'array'});
+        var ws = wb.Sheets[wb.SheetNames[0]];
+        rows = XLSXlib.utils.sheet_to_json(ws, {defval:""});
+        if(typeof log === 'function') log('XLSX (Drive) beolvasva. Sorok: ' + rows.length, 'ok');
+      }else{
+        var text = await blob.text();
+        if(typeof parseCSV !== 'function') throw new Error('A parseCSV függvény nem érhető el.');
+        rows = parseCSV(text);
+        if(typeof log === 'function') log('CSV (Drive) beolvasva. Sorok: ' + rows.length, 'ok');
+      }
+
+      window.dataRows = rows;
+      window.headers = rows.length ? Object.keys(rows[0]) : [];
+
+      try{
+        dataRows = rows;
+        headers = window.headers;
+      }catch(_){}
+
+      if(typeof renderDataPreview === 'function') renderDataPreview(rows);
+      if(typeof buildMapper === 'function') buildMapper();
+    }catch(err){
+      if(typeof showError === 'function') showError(err);
+      else throw err;
+    }
+  };
+})();
+</script>
+
 </body>
 </html>
