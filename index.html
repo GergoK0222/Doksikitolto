@@ -539,7 +539,13 @@ function saveUserImgCols(cols){
 }
 function renderDataPreview(rows){
   const el=document.getElementById('dataPreview');
-  if(!rows.length){ el.innerHTML='<div class="small">Nincs adat a táblában.</div>'; return; }
+  if(!rows.length){
+    window.__selectedGenerateRows = new Set();
+    window.__selectedGenerateRowsCount = 0;
+    el.innerHTML='<div class="small">Nincs adat a táblában.</div>';
+    return;
+  }
+
   const heads=Object.keys(rows[0]);
 
   // Automatikus + kézi (felhasználó által kijelölt) képoszlopok
@@ -548,9 +554,28 @@ function renderDataPreview(rows){
   const imgCols = Array.from(new Set([...autoImgCols, ...userImgCols]));
   window.__imgCols = imgCols;
 
+  // Generálási kijelölések: új adattábla esetén alapból minden sor kijelölt
+  if(!(window.__selectedGenerateRows instanceof Set) || window.__selectedGenerateRowsCount !== rows.length){
+    window.__selectedGenerateRows = new Set(rows.map((_,idx)=>idx));
+    window.__selectedGenerateRowsCount = rows.length;
+  }
+
+  const selectedSet = window.__selectedGenerateRows;
+  const firstCol = heads[0];
+  const selectedCount = selectedSet.size;
+
   let html='<div class="small">Oszlopok: '+heads.map(h=>`<span class="pill">${escapeHtml(h)}</span>`).join(' ')+'</div>';
 
-  // Képoszlop kijelölő UI (hogy ne kelljen átnevezni az oszlopot)
+  html += `<div class="small" style="margin-top:8px;color:var(--muted)">
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px">
+      <b>Generálandó fájlok kijelölése</b>
+      <button type="button" class="docTypeRowBtn" id="selectAllRowsBtn">Összes kijelölése</button>
+      <button type="button" class="docTypeRowBtn" id="clearAllRowsBtn">Kijelölések törlése</button>
+      <span class="pill2">Kijelölve: <b id="selectedRowsCount">${selectedCount}</b> / ${rows.length}</span>
+    </div>
+  </div>`;
+
+  // Képoszlop kijelölő UI
   html += `<div class="small" style="margin-top:8px;color:var(--muted)">
     <div style="margin-bottom:6px"><b>Képoszlop(ok) kijelölése</b> – pipáld be, melyik oszlopban szeretnél Drive-ból képet választani (mentjük a böngészőben).</div>
     <div style="display:flex;flex-wrap:wrap;gap:8px" id="imgColsChooser">
@@ -570,12 +595,18 @@ function renderDataPreview(rows){
     html+='<div class="small" style="margin-top:6px;color:var(--muted)">Nincs aktív képoszlop kijelölve.</div>';
   }
 
-  html+='<table><thead><tr>'+heads.map(h=>`<th>${escapeHtml(h)}</th>`).join('')+'</tr></thead><tbody>';
+  html+='<div style="max-height:420px;overflow:auto;margin-top:8px">';
+  html+='<table><thead><tr>';
+  html+=`<th style="white-space:nowrap"><label style="display:flex;align-items:center;gap:6px"><input type="checkbox" id="selectAllRowsCheckbox" ${selectedCount===rows.length?'checked':''} /> Mind</label></th>`;
+  html+=heads.map(h=>`<th>${escapeHtml(h)}</th>`).join('');
+  html+='</tr></thead><tbody>';
 
-  // (Tartjuk az eredeti 8 soros előnézetet – ha kell, később bővíthető lapozással)
-  rows.slice(0,8).forEach((r,idx)=>{
+  rows.forEach((r,idx)=>{
     const realIndex = idx;
-    html+='<tr>'+heads.map(h=>{
+    const isSelected = selectedSet.has(realIndex) ? 'checked' : '';
+    html+='<tr>';
+    html+=`<td style="white-space:nowrap"><label style="display:flex;align-items:center;gap:6px"><input type="checkbox" data-genrow="1" data-row="${realIndex}" ${isSelected} /> <span class="small">${escapeHtml(String(r[firstCol] ?? ('Sor '+(idx+1))))}</span></label></td>`;
+    html+=heads.map(h=>{
       const v = String(r[h] ?? '').trim();
       if(imgCols.includes(h)){
         if(!v){
@@ -588,12 +619,20 @@ function renderDataPreview(rows){
                 </div></td>`;
       }
       return `<td>${escapeHtml(String(r[h]).slice(0,120))}</td>`;
-    }).join('')+'</tr>';
+    }).join('');
+    html+='</tr>';
   });
-  html+='</tbody></table>';
+  html+='</tbody></table></div>';
   el.innerHTML=html;
 
-  // Képoszlop pipák eseménykezelő
+  function refreshSelectedCount(){
+    const countEl = el.querySelector('#selectedRowsCount');
+    if(countEl) countEl.textContent = String(window.__selectedGenerateRows.size);
+    const allCb = el.querySelector('#selectAllRowsCheckbox');
+    if(allCb) allCb.checked = window.__selectedGenerateRows.size === rows.length;
+  }
+
+  // Képoszlop pipák
   const chooser = el.querySelector("#imgColsChooser");
   if(chooser){
     chooser.querySelectorAll('input[type="checkbox"][data-imgcol]').forEach(cb=>{
@@ -604,6 +643,42 @@ function renderDataPreview(rows){
         saveUserImgCols(Array.from(current));
         renderDataPreview(rows);
       });
+    });
+  }
+
+  // Generálási kijelölések
+  Array.from(el.querySelectorAll('input[type="checkbox"][data-genrow="1"]')).forEach(cb=>{
+    cb.addEventListener('change', ()=>{
+      const rowIndex = parseInt(cb.getAttribute('data-row') || '-1', 10);
+      if(rowIndex < 0) return;
+      if(cb.checked) window.__selectedGenerateRows.add(rowIndex);
+      else window.__selectedGenerateRows.delete(rowIndex);
+      refreshSelectedCount();
+    });
+  });
+
+  const allBtn = el.querySelector('#selectAllRowsBtn');
+  if(allBtn){
+    allBtn.addEventListener('click', ()=>{
+      window.__selectedGenerateRows = new Set(rows.map((_,idx)=>idx));
+      renderDataPreview(rows);
+    });
+  }
+
+  const clearBtn = el.querySelector('#clearAllRowsBtn');
+  if(clearBtn){
+    clearBtn.addEventListener('click', ()=>{
+      window.__selectedGenerateRows = new Set();
+      renderDataPreview(rows);
+    });
+  }
+
+  const allCb = el.querySelector('#selectAllRowsCheckbox');
+  if(allCb){
+    allCb.addEventListener('change', ()=>{
+      if(allCb.checked) window.__selectedGenerateRows = new Set(rows.map((_,idx)=>idx));
+      else window.__selectedGenerateRows = new Set();
+      renderDataPreview(rows);
     });
   }
 
@@ -688,9 +763,14 @@ document.getElementById('gen').addEventListener('click', async ()=>{
 
     if(!templateArrayBuffer||!currentTemplate) throw new Error('Nincs betöltött sablon.');
     if(!dataRows.length) throw new Error('Nincs betöltött adattábla vagy üres.');
+    const selectedRows = (window.__selectedGenerateRows instanceof Set)
+      ? Array.from(window.__selectedGenerateRows).filter(i => Number.isInteger(i) && i >= 0 && i < dataRows.length).sort((a,b)=>a-b)
+      : [];
+    if(!selectedRows.length) throw new Error('Nincs kijelölt sor a generáláshoz.');
+    const rowsToGenerate = selectedRows.map(idx => ({ row: dataRows[idx], sourceIndex: idx }));
     const tagNames=Object.keys(currentTemplate.map);
-    for(let i=0;i<dataRows.length;i++){
-      const row=dataRows[i]; const workZip=new PizZip(templateArrayBuffer); const {parts,contentTypesXml,map}=readTemplateFromArrayBuffer(templateArrayBuffer);
+    for(let i=0;i<rowsToGenerate.length;i++){
+      const row=rowsToGenerate[i].row; const sourceIndex=rowsToGenerate[i].sourceIndex; const workZip=new PizZip(templateArrayBuffer); const {parts,contentTypesXml,map}=readTemplateFromArrayBuffer(templateArrayBuffer);
       const wNS="http://schemas.openxmlformats.org/wordprocessingml/2006/main"; const aNS="http://schemas.openxmlformats.org/drawingml/2006/main"; const rNS="http://schemas.openxmlformats.org/officeDocument/2006/relationships";
       const groupSource={}; Object.entries(tagGroup).forEach(([k,g])=>{ if(g) groupSource[g]=groupSource[g]||null; }); for(const [k,g] of Object.entries(tagGroup)){ if(g&&mapping[k]) groupSource[g]=mapping[k]; }
       for(const tag of tagNames){
@@ -741,13 +821,13 @@ const ref=String(value||'').trim(); if(!ref) continue; let arrBuf=null,ext='png'
       parts.forEach(p=>{ workZip.file('word/'+p.name,serXml(p.xml)); if(p.relsXml) workZip.file('word/_rels/'+p.name+'.rels',serXml(p.relsXml)); });
       workZip.file('[Content_Types].xml', serXml(contentTypesXml));
       const blob=new Blob([workZip.generate({type:'arraybuffer'})],{type:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'});
-      const base=(row[Object.keys(row)[0]]||String(i+1)).toString(); const safe=base.replace(/[^\w\-]+/g,'_').slice(0,50)||('sor_'+(i+1)); const out=(templateName||'dokumentum').replace(/\.docx$/i,'')+' - '+safe+'.docx';
+      const base=(row[Object.keys(row)[0]]||String(sourceIndex+1)).toString(); const safe=base.replace(/[^\w\-]+/g,'_').slice(0,50)||('sor_'+(i+1)); const out=(templateName||'dokumentum').replace(/\.docx$/i,'')+' - '+safe+'.docx';
       if(dirHandle){ const fh=await dirHandle.getFileHandle(out,{create:true}); const w=await fh.createWritable(); await w.write(blob); await w.close(); }
       else { const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=out; document.body.appendChild(a); a.click(); setTimeout(()=>{URL.revokeObjectURL(a.href); a.remove();},500); }
       await (window.maybeUploadToDrive ? window.maybeUploadToDrive(blob,out) : null);
-      setStatus(`Mentve: ${i+1}/${dataRows.length}`, true);
+      setStatus(`Mentve: ${i+1}/${rowsToGenerate.length}`, true);
     }
-    setStatus(`Kész! Mentve: ${dataRows.length}/${dataRows.length}`, true);
+    setStatus(`Kész! Mentve: ${rowsToGenerate.length}/${rowsToGenerate.length}`, true);
   }catch(err){ showError(err); }
 });
 </script>
